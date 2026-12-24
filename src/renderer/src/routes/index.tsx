@@ -17,6 +17,7 @@ import {
   Sniffer,
   SubStore,
   Sysproxy,
+  Tailscale,
   Tun
 } from './route-pages'
 
@@ -93,6 +94,10 @@ const routes = [
   {
     path: '/substore',
     element: startupRoute(<SubStore />)
+  },
+  {
+    path: '/tailscale',
+    element: startupRoute(<Tailscale />)
   },
   {
     path: '/',
