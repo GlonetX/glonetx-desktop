@@ -15,6 +15,10 @@ on:
         description: 'GitHub Release tag containing the artifacts'
         required: true
         type: string
+      bundled_desktop_sha:
+        description: 'For a paired build, checkout this desktop revision and use the caller-provided core artifacts'
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +27,7 @@ jobs:
   build:
     runs-on: ${{ matrix.os }}
     strategy:
+      fail-fast: false
       matrix:
         include:
           - os: windows-latest
@@ -74,6 +79,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          repository: ${{ inputs.bundled_desktop_sha && 'GlonetX/glonetx-desktop' || github.repository }}
+          ref: ${{ inputs.bundled_desktop_sha || github.sha }}
+          persist-credentials: false
+
+      - name: Download matching GlonetX core
+        if: inputs.bundled_desktop_sha
+        uses: actions/download-artifact@v7
+        with:
+          name: glonetx-core-${{ matrix.os }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/glonetx-core
 
       - name: Setup Node
         uses: actions/setup-node@v6
@@ -81,7 +97,7 @@ jobs:
           node-version: 25
 
       - name: Setup pnpm
-        run: npm install -g pnpm
+        run: npm install -g pnpm@11.1.1
 
       - name: Determine and Update Version
         env:
@@ -121,6 +137,13 @@ jobs:
           fi
 
           jq --arg version "$RELEASE_VERSION" '.version = $version' package.json > tmp.json && mv tmp.json package.json
+
+      - name: Select LoongArch Electron distribution
+        if: matrix.arch == 'loong64'
+        shell: bash
+        run: |
+          echo "ELECTRON_MIRROR=https://github.com/darkyzhou/electron-loong64/releases/download/" >> "$GITHUB_ENV"
+          echo "electron_use_remote_checksums=1" >> "$GITHUB_ENV"
 
       - name: Install Build Tools
         if: matrix.os == 'ubuntu-latest' && matrix.format == 'pacman'
@@ -179,6 +202,25 @@ jobs:
             || (echo "Missing $SPARKLE_NATIVE_PACKAGE. pnpm must install cross-platform optional native dependencies." && exit 1)
           pnpm prepare --${{ matrix.arch }}
 
+      - name: Stage verified stable core for the package architecture
+        if: inputs.bundled_desktop_sha
+        shell: bash
+        env:
+          TARGET_ARCH: ${{ matrix.arch }}
+        run: |
+          node --input-type=module <<'JS'
+          import { readFileSync } from 'node:fs'
+          import { join } from 'node:path'
+          import { stageLocalCore } from './scripts/local-core.ts'
+          const from = join(process.env.RUNNER_TEMP, 'glonetx-core')
+          const info = JSON.parse(readFileSync(join(from, 'build.json'), 'utf8'))
+          if (info.platform !== process.platform || info.arch !== process.env.TARGET_ARCH) {
+            throw new Error('Core does not match the target platform')
+          }
+          stageLocalCore(join(from, 'mihomo'), info.sha256, join('extra', 'sidecar'))
+          console.log('Staged GlonetX Core', info)
+          JS
+
       - name: Build
         env:
           npm_config_arch: ${{ matrix.arch }}
@@ -209,12 +251,26 @@ jobs:
           }
 
       - name: Create Changelog
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        if: ${{ !inputs.bundled_desktop_sha }}
         run: |
           git log -1 --pretty=format:"%s%n%b" > changelog.md
 
+      - name: Include the versioned changelog and package checksums
+        if: inputs.bundled_desktop_sha
+        shell: bash
+        env:
+          PACKAGE_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          awk -v v="$PACKAGE_VERSION" '/^## / {if (copy) exit; split($2,parts,"（"); copy = parts[1] == v} copy {print}' changelog.md > notes.md
+          test -s notes.md
+          mv notes.md changelog.md
+          cat changelog.md >> "$GITHUB_STEP_SUMMARY"
+          node scripts/checksum.ts .exe .7z .deb .rpm .pkg.tar.zst .pkg
+          ls dist/sparkle*.sha256
+
       - name: Generate latest.yml
+        if: ${{ !inputs.bundled_desktop_sha }}
         env:
           RELEASE_TAG: ${{ inputs.release_tag }}
         shell: bash
