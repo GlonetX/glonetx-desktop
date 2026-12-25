@@ -26,7 +26,7 @@ import {
 import { handleDeepLink } from './resolve/deepLink'
 import { initAppQuitLifecycle } from './resolve/appLifecycle'
 import { showNotification } from './utils/notification'
-import { appendAppLog } from './utils/log'
+import { appendAppLog, detachLogTarget, setLogDemand } from './utils/log'
 
 export { setNotQuitDialog } from './resolve/appLifecycle'
 
@@ -287,15 +287,17 @@ export async function createWindow(appConfig?: AppConfig): Promise<void> {
     windowStateManager.attach(mainWindow)
     const statsWindow = mainWindow
     const contents = statsWindow.webContents
-    const demand = { connections: false, memory: false }
+    const demand = { connections: false, memory: false, logs: false }
     const syncStats = (): void => {
       const visible =
         !statsWindow.isDestroyed() && statsWindow.isVisible() && !statsWindow.isMinimized()
       void setStatsDemand('connections', visible && demand.connections)
       void setStatsDemand('memory', visible && demand.memory)
+      setLogDemand(visible && demand.logs)
     }
     const resetStats = (): void => {
-      demand.connections = demand.memory = false
+      demand.connections = demand.memory = demand.logs = false
+      detachLogTarget()
       syncStats()
     }
     statsWindow.on('show', syncStats)
@@ -304,7 +306,10 @@ export async function createWindow(appConfig?: AppConfig): Promise<void> {
     statsWindow.on('restore', syncStats)
     contents.on('ipc-message', (event, channel, kind, active) => {
       if (channel !== 'stats-demand' || event.senderFrame !== contents.mainFrame) return
-      if ((kind === 'connections' || kind === 'memory') && typeof active === 'boolean') {
+      if (
+        (kind === 'connections' || kind === 'memory' || kind === 'logs') &&
+        typeof active === 'boolean'
+      ) {
         demand[kind as keyof typeof demand] = active
         syncStats()
       }

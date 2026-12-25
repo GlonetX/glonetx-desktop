@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 
-const consumers = { connections: 0, memory: 0 }
+const consumers = { connections: 0, memory: 0, logs: 0 }
 
 export function useStatsDemand(kind: keyof typeof consumers, enabled: boolean): void {
   useEffect(() => {

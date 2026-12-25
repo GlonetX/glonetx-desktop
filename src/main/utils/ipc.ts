@@ -298,7 +298,9 @@ export function registerIpcMainHandlers(): void {
   handle('enableAutoRun', ipcErrorWrapper(enableAutoRun))
   handle('disableAutoRun', ipcErrorWrapper(disableAutoRun))
   handle('getAppConfig', (_e, force) => ipcErrorWrapper(getAppConfig)(force))
-  handle('getCachedMihomoLogs', () => getCachedMihomoLogs())
+  handle('getCachedMihomoLogs', (event) =>
+    getCachedMihomoLogs(event.sender === mainWindow?.webContents ? event.sender : undefined)
+  )
   handle('clearCachedMihomoLogs', () => clearCachedMihomoLogs())
   handle('patchAppConfig', (_e, config) => ipcErrorWrapper(patchAppConfigWithServiceSync)(config))
   handle('getControledMihomoConfig', (_e, force) =>

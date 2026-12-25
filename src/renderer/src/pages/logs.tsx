@@ -2,6 +2,7 @@ import { Button, Separator, ListBox, Select, InputGroup } from '@heroui/react'
 
 import BasePage from '@renderer/components/base/base-page'
 import LogItem from '@renderer/components/logs/log-item'
+import { useStatsDemand } from '@renderer/hooks/use-stats-demand'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { useControledMihomoConfig } from '@renderer/hooks/use-controled-mihomo-config'
 import { startTransition, useEffect, useMemo, useRef, useState } from 'react'
@@ -53,6 +54,7 @@ const maxAnimatedFreshLogs = 24
 const freshLogAnimationDurationMs = 360
 
 const Logs: React.FC = () => {
+  useStatsDemand('logs', true)
   const { appConfig, patchAppConfig } = useAppConfig()
   const { controledMihomoConfig } = useControledMihomoConfig()
   const { maxLogEntries = 500, realtimeLogLevel } = appConfig || {}

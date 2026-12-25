@@ -1,4 +1,5 @@
-import { BrowserWindow } from 'electron'
+import type { WebContents } from 'electron'
+import { createLogDelivery } from './log-delivery'
 import { createWriteStream, type WriteStream } from 'fs'
 import { readFile, stat, writeFile } from 'fs/promises'
 import { Writable } from 'stream'
@@ -308,16 +309,23 @@ function pushCachedLog(log: ControllerLog): CachedControllerLog {
   return entry
 }
 
-function broadcastLog(log: CachedControllerLog): void {
-  BrowserWindow.getAllWindows().forEach((window) => {
-    if (!window.isDestroyed()) {
-      window.webContents.send('mihomoLogs', log)
-    }
-  })
+let logTarget: WebContents | undefined
+const logDelivery = createLogDelivery<CachedControllerLog>(cachedLogLimit, (entries) => {
+  if (logTarget && !logTarget.isDestroyed()) logTarget.send('mihomoLogs', entries)
+})
+
+export function setLogDemand(active: boolean): void {
+  logDelivery.setActive(active)
+}
+
+export function detachLogTarget(): void {
+  logTarget = undefined
+  logDelivery.clear()
 }
 
 function cacheAndBroadcastLog(log: ControllerLog): void {
-  broadcastLog(pushCachedLog(log))
+  const entry = pushCachedLog(log)
+  if (logTarget) logDelivery.push(entry)
 }
 
 function publishTargetLogLines(content: string, type: LogLevel): void {
@@ -385,11 +393,16 @@ export function publishMihomoLog(log: ControllerLog): void {
   cacheAndBroadcastLog(log)
 }
 
-export function getCachedMihomoLogs(): CachedControllerLog[] {
+export function getCachedMihomoLogs(target?: WebContents): CachedControllerLog[] {
+  if (target) {
+    logTarget = target
+    logDelivery.clear()
+  }
   return [...cachedLogs]
 }
 
 export function clearCachedMihomoLogs(): void {
+  logDelivery.clear()
   cachedLogs.length = 0
 }
 

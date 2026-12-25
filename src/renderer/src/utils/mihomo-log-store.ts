@@ -109,10 +109,14 @@ function initLogStore(): void {
   if (initialized) return
 
   initialized = true
-  window.electron.ipcRenderer.on('mihomoLogs', (_event, log: MihomoIncomingLog) => {
-    pendingLogs.push(log)
-    scheduleFlush()
-  })
+  window.electron.ipcRenderer.on(
+    'mihomoLogs',
+    (_event, log: MihomoIncomingLog | MihomoIncomingLog[]) => {
+      if (Array.isArray(log)) pendingLogs.push(...log)
+      else pendingLogs.push(log)
+      scheduleFlush()
+    }
+  )
 
   void getCachedMihomoLogs()
     .then((history) => {
