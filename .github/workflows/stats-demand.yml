@@ -1,0 +1,29 @@
+name: Desktop statistics regression tests
+
+on:
+  push:
+    paths:
+      - '.github/workflows/stats-demand.yml'
+      - 'scripts/test-stats-demand.ts'
+      - 'scripts/test-connection-history.ts'
+      - 'src/main/core/demand-stream.ts'
+      - 'src/main/core/mihomoApi.ts'
+      - 'src/renderer/src/utils/connection-history.ts'
+      - 'src/renderer/src/pages/connections.tsx'
+      - 'src/renderer/src/hooks/use-stats-demand.ts'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  stats:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - run: node --test scripts/test-stats-demand.ts scripts/test-connection-history.ts

@@ -21,6 +21,7 @@ import {
   type ConnectionGroup
 } from '@renderer/components/connections/connection-groups'
 import { CgClose, CgTrash } from 'react-icons/cg'
+import { createConnectionHistory } from '@renderer/utils/connection-history'
 import { useStatsDemand } from '@renderer/hooks/use-stats-demand'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { includesIgnoreCase } from '@renderer/utils/includes'
@@ -54,7 +55,6 @@ const Connections: React.FC = () => {
   const {
     connectionDirection = 'asc',
     connectionOrderBy = 'time',
-    connectionInterval = 500,
     displayIcon = true,
     displayAppName = true,
     connectionGroupByProcess = false,
@@ -96,13 +96,11 @@ const Connections: React.FC = () => {
   const filterInputRef = useRef<HTMLInputElement>(null)
   const suppressSelectRef = useRef(false)
   const allConnectionsRef = useRef(allConnections)
-  const activeConnectionsRef = useRef(activeConnections)
   const deletedIdsRef = useRef(deletedIds)
   const filteredConnectionsRef = useRef<ControllerConnectionDetail[]>([])
   const iconMapRef = useRef<Record<string, string>>({})
   const appNameCacheRef = useRef<Record<string, string>>({})
 
-  const lastActiveTime = useRef<Map<string, number>>(new Map())
   const [isFilterFocused, setIsFilterFocused] = useState(false)
   const [filterCursor, setFilterCursor] = useState(0)
   const [filterScrollLeft, setFilterScrollLeft] = useState(0)
@@ -254,7 +252,6 @@ const Connections: React.FC = () => {
   }, [grouped, connectionGroups])
 
   allConnectionsRef.current = allConnections
-  activeConnectionsRef.current = activeConnections
   deletedIdsRef.current = deletedIds
   filteredConnectionsRef.current = filteredConnections
   iconMapRef.current = iconMap
@@ -333,95 +330,24 @@ const Connections: React.FC = () => {
   }, [])
 
   useEffect(() => {
+    const history = createConnectionHistory()
     const handleConnections = (_e: unknown, info: ControllerConnections): void => {
       if (pausedRef.current) return
       setConnectionsInfo(info)
-
-      if (!info.connections) return
-
-      const prevActiveMap = new Map(activeConnectionsRef.current.map((conn) => [conn.id, conn]))
-      const existingConnectionIds = new Set(allConnectionsRef.current.map((conn) => conn.id))
-      const speedRatio = 1000 / connectionInterval
-
-      const now = Date.now()
-      const activeConnIds = new Set(info.connections.map((conn) => conn.id))
-
-      activeConnIds.forEach((id) => {
-        lastActiveTime.current.set(id, now)
-      })
-
-      lastActiveTime.current.forEach((activeAt, id) => {
-        if (now - activeAt >= 1000) {
-          lastActiveTime.current.delete(id)
-        }
-      })
-
-      const activeConns = info.connections.map((conn) => {
-        const preConn = prevActiveMap.get(conn.id)
-        const downloadSpeed = preConn
-          ? Math.max(0, Math.round((conn.download - preConn.download) * speedRatio))
-          : 0
-        const uploadSpeed = preConn
-          ? Math.max(0, Math.round((conn.upload - preConn.upload) * speedRatio))
-          : 0
-        const metadata =
-          conn.metadata.type === 'Inner'
-            ? { ...conn.metadata, process: 'mihomo', processPath: 'mihomo' }
-            : conn.metadata
-
-        return {
-          ...conn,
-          metadata,
-          isActive: true,
-          downloadSpeed,
-          uploadSpeed
-        }
-      })
-
-      const newConnections = activeConns.filter(
-        (conn) => !existingConnectionIds.has(conn.id) && !deletedIdsRef.current.has(conn.id)
+      const { active, all, closed } = history.update(
+        info.connections ?? [],
+        allConnectionsRef.current,
+        deletedIdsRef.current,
+        performance.now()
       )
-
-      const activeConnsMap = new Map(activeConns.map((ac) => [ac.id, ac]))
-
-      if (newConnections.length > 0) {
-        const updatedAllConnections = [...allConnectionsRef.current, ...newConnections]
-
-        const allConns = updatedAllConnections.map((conn) => {
-          const activeConn = activeConnsMap.get(conn.id)
-          if (activeConn) return activeConn
-          const lastActive = lastActiveTime.current.get(conn.id) || 0
-          const isStillActive = now - lastActive < 1000
-          return { ...conn, isActive: isStillActive, downloadSpeed: 0, uploadSpeed: 0 }
-        })
-
-        const closedConns = allConns.filter((conn) => !conn.isActive)
-
-        setActiveConnections(activeConns)
-        setClosedConnections(closedConns)
-        const finalAllConnections = allConns.slice(-(activeConns.length + 200))
-        setAllConnections(finalAllConnections)
-        cachedConnections = finalAllConnections
-      } else {
-        const allConns = allConnectionsRef.current.map((conn) => {
-          const activeConn = activeConnsMap.get(conn.id)
-          if (activeConn) return activeConn
-          const lastActive = lastActiveTime.current.get(conn.id) || 0
-          const isStillActive = now - lastActive < 1000
-          return { ...conn, isActive: isStillActive, downloadSpeed: 0, uploadSpeed: 0 }
-        })
-
-        const closedConns = allConns.filter((conn) => !conn.isActive)
-
-        setActiveConnections(activeConns)
-        setClosedConnections(closedConns)
-        setAllConnections(allConns)
-        cachedConnections = allConns
-      }
+      cachedConnections = allConnectionsRef.current = all
+      setActiveConnections(active)
+      setAllConnections(all)
+      setClosedConnections(closed)
     }
 
     return window.electron.ipcRenderer.on('mihomoConnections', handleConnections)
-  }, [connectionInterval])
+  }, [])
 
   useEffect(() => {
     pausedRef.current = paused

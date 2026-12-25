@@ -6,6 +6,35 @@ import dayjs from 'dayjs'
 import React, { memo, useCallback, useEffect, useMemo, useState } from 'react'
 import { CgClose, CgTrash } from 'react-icons/cg'
 
+const minuteListeners = new Set<() => void>()
+let minuteTimer: ReturnType<typeof setInterval> | undefined
+
+function syncMinuteTimer(): void {
+  clearInterval(minuteTimer)
+  minuteTimer = undefined
+  if (document.hidden || !minuteListeners.size) return
+  const tick = (): void => minuteListeners.forEach((listener) => listener())
+  tick()
+  minuteTimer = setInterval(tick, 60000)
+}
+
+function subscribeMinute(listener: () => void): () => void {
+  minuteListeners.add(listener)
+  if (minuteListeners.size === 1) {
+    document.addEventListener('visibilitychange', syncMinuteTimer)
+    syncMinuteTimer()
+  } else {
+    listener()
+  }
+  return () => {
+    minuteListeners.delete(listener)
+    if (!minuteListeners.size) {
+      document.removeEventListener('visibilitychange', syncMinuteTimer)
+      syncMinuteTimer()
+    }
+  }
+}
+
 interface Props {
   index: number
   info: ControllerConnectionDetail
@@ -52,13 +81,7 @@ const ConnectionItemComponent: React.FC<Props> = ({
 
   const [timeAgo, setTimeAgo] = useState(() => dayjs(info.start).fromNow())
 
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTimeAgo(dayjs(info.start).fromNow())
-    }, 60000)
-
-    return () => clearInterval(timer)
-  }, [info.start])
+  useEffect(() => subscribeMinute(() => setTimeAgo(dayjs(info.start).fromNow())), [info.start])
 
   const uploadTraffic = useMemo(() => calcTraffic(info.upload), [info.upload])
 
