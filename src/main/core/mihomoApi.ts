@@ -13,26 +13,8 @@ import { publishMihomoLog } from '../utils/log'
 import { createSignedServiceAxios, getServiceAuthHeaders } from '../service/api'
 
 let axiosIns: AxiosInstance = null!
-let mihomoTrafficWs: WebSocket | null = null
-let trafficRetry = 10
-let trafficReconnectTimer: NodeJS.Timeout | null = null
-let mihomoLogsWs: WebSocket | null = null
-let logsRetry = 10
-let logsReconnectTimer: NodeJS.Timeout | null = null
 let axiosMode: 'direct' | 'service' | null = null
 const wsReconnectDelay = 1000
-
-function isWebSocketActive(ws: WebSocket | null): boolean {
-  return ws?.readyState === WebSocket.OPEN || ws?.readyState === WebSocket.CONNECTING
-}
-
-function closeWebSocket(ws: WebSocket): void {
-  ws.removeAllListeners()
-  ws.on('error', () => {})
-  if (isWebSocketActive(ws)) {
-    ws.close()
-  }
-}
 
 export const getAxios = async (force: boolean = false): Promise<AxiosInstance> => {
   const { corePermissionMode = 'elevated' } = await getAppConfig()
@@ -320,40 +302,16 @@ export const mihomoUpgradeUI = async (): Promise<void> => {
   return await instance.post('/upgrade/ui', undefined, { timeout: 90000 })
 }
 
-export const startMihomoTraffic = async (): Promise<void> => {
-  if (isWebSocketActive(mihomoTrafficWs)) return
-  if (trafficReconnectTimer) {
-    clearTimeout(trafficReconnectTimer)
-    trafficReconnectTimer = null
-  }
-  await mihomoTraffic()
-}
-
-export const stopMihomoTraffic = (): void => {
-  trafficRetry = 10
-  if (trafficReconnectTimer) {
-    clearTimeout(trafficReconnectTimer)
-    trafficReconnectTimer = null
-  }
-  if (mihomoTrafficWs) {
-    closeWebSocket(mihomoTrafficWs)
-    mihomoTrafficWs = null
-  }
-}
-
-const mihomoTraffic = async (): Promise<void> => {
-  const ws = await mihomoWs('/traffic')
-  mihomoTrafficWs = ws
-  const sampleDisplay = createTrafficDisplay()
-
-  ws.onmessage = async (e): Promise<void> => {
-    const data = e.data as string
-    const json = JSON.parse(data) as ControllerTraffic
-    trafficRetry = 10
+let sampleDisplay = createTrafficDisplay()
+const trafficStream = createDemandStream(
+  () => mihomoWs('/traffic'),
+  disconnectStats,
+  async (data, isCurrent) => {
     try {
+      const json = JSON.parse(data as string) as ControllerTraffic
       const { showTraffic = false, customTrayIcon = '' } =
         process.platform === 'darwin' ? await getAppConfig() : {}
-      if (ws !== mihomoTrafficWs) return
+      if (!isCurrent()) return
       const visible = Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized())
       const display = sampleDisplay(json, tray, visible, showTraffic, customTrayIcon)
       if (display.sendMain) {
@@ -372,89 +330,39 @@ const mihomoTraffic = async (): Promise<void> => {
         customTrayWindow.webContents.send('mihomoTraffic', json)
       }
     } catch {
-      // ignore
+      // Ignore malformed frames and windows destroyed during delivery.
     }
-  }
+  },
+  wsReconnectDelay,
+  true
+)
 
-  ws.onclose = (): void => {
-    if (mihomoTrafficWs === ws) {
-      mihomoTrafficWs = null
-    }
-    if (mihomoTrafficWs !== null || !trafficRetry || trafficReconnectTimer) return
-
-    trafficRetry--
-    trafficReconnectTimer = setTimeout(() => {
-      trafficReconnectTimer = null
-      mihomoTraffic().catch(() => {})
-    }, wsReconnectDelay)
-  }
-
-  ws.onerror = (): void => {
-    ws.close()
-  }
-}
-
-export const startMihomoLogs = async (): Promise<void> => {
-  if (isWebSocketActive(mihomoLogsWs)) return
-  if (logsReconnectTimer) {
-    clearTimeout(logsReconnectTimer)
-    logsReconnectTimer = null
-  }
-  await mihomoLogs()
-}
-
-export const stopMihomoLogs = (): void => {
-  logsRetry = 10
-  if (logsReconnectTimer) {
-    clearTimeout(logsReconnectTimer)
-    logsReconnectTimer = null
-  }
-  if (mihomoLogsWs) {
-    closeWebSocket(mihomoLogsWs)
-    mihomoLogsWs = null
-  }
-}
-
-export const restartMihomoLogs = async (): Promise<void> => {
-  stopMihomoLogs()
-  await startMihomoLogs()
-}
-
-const mihomoLogs = async (): Promise<void> => {
-  const { realtimeLogLevel } = await getAppConfig()
-  const { 'log-level': logLevel = 'info' } = await getControledMihomoConfig()
-  const activeLogLevel = realtimeLogLevel ?? logLevel
-
-  const ws = await mihomoWs(`/logs?level=${activeLogLevel}`)
-  mihomoLogsWs = ws
-
-  ws.onmessage = (e): void => {
-    const data = e.data as string
-    logsRetry = 10
+const logStream = createDemandStream(
+  async () => {
+    const { realtimeLogLevel } = await getAppConfig()
+    const { 'log-level': logLevel = 'info' } = await getControledMihomoConfig()
+    return mihomoWs(`/logs?level=${realtimeLogLevel ?? logLevel}`)
+  },
+  disconnectStats,
+  (data) => {
     try {
-      publishMihomoLog(JSON.parse(data) as ControllerLog)
+      publishMihomoLog(JSON.parse(data as string) as ControllerLog)
     } catch {
-      // ignore
+      // Ignore malformed frames.
     }
-  }
+  },
+  wsReconnectDelay,
+  true
+)
 
-  ws.onclose = (): void => {
-    if (mihomoLogsWs === ws) {
-      mihomoLogsWs = null
-    }
-    if (mihomoLogsWs !== null || !logsRetry || logsReconnectTimer) return
-
-    logsRetry--
-    logsReconnectTimer = setTimeout(() => {
-      logsReconnectTimer = null
-      mihomoLogs().catch(() => {})
-    }, wsReconnectDelay)
-  }
-
-  ws.onerror = (): void => {
-    ws.close()
-  }
+export const startMihomoTraffic = trafficStream.start
+export function stopMihomoTraffic(): void {
+  trafficStream.stop()
+  sampleDisplay = createTrafficDisplay()
 }
+export const startMihomoLogs = logStream.start
+export const stopMihomoLogs = logStream.stop
+export const restartMihomoLogs = logStream.restart
 
 function forwardStats(channel: string, data: WebSocket.Data): void {
   try {

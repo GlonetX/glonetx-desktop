@@ -13,11 +13,12 @@ export function disconnectStats(socket: WebSocket): void {
 export function createDemandStream(
   open: () => Promise<WebSocket>,
   close: (socket: WebSocket) => void,
-  receive: (data: WebSocket.Data) => void,
-  retryDelay: number
+  receive: (data: WebSocket.Data, isCurrent: () => boolean) => void,
+  retryDelay: number,
+  alwaysRequested = false
 ) {
   let running = false
-  let requested = false
+  let requested = alwaysRequested
   let generation = 0
   let socket: WebSocket | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
@@ -35,12 +36,15 @@ export function createDemandStream(
   }
 
   function retry(): void {
-    if (!running || !requested || !retries || timer) return
-    retries--
+    if (!running || !requested || timer) return
+    // Recover after extended controller outages without a busy retry loop.
+    // The normal 1s retries slow to one probe every 30s after ten failures.
+    const delay = retries > 0 ? retryDelay : retryDelay * 30
+    if (retries > 0) retries--
     timer = setTimeout(() => {
       timer = undefined
       void connect()
-    }, retryDelay)
+    }, delay)
   }
 
   async function connect(): Promise<void> {
@@ -63,10 +67,11 @@ export function createDemandStream(
     }
     opening = false
     socket = ws
+    const isCurrent = (): boolean => socket === ws
     ws.onmessage = (event): void => {
       if (socket !== ws) return
       retries = 10
-      receive(event.data)
+      receive(event.data, isCurrent)
     }
     ws.onclose = (): void => {
       if (socket !== ws) return
@@ -86,6 +91,7 @@ export function createDemandStream(
       reset()
     },
     setDemand(value: boolean): Promise<void> {
+      if (requested === value) return connect()
       requested = value
       if (!value) reset()
       return connect()

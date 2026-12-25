@@ -14,7 +14,8 @@ const [source, digest] = process.argv.slice(2)
 const folder = mkdtempSync(join(tmpdir(), 'gx-'))
 const socketPath = join(folder, 'api.sock')
 
-async function check(path: string, field: string): Promise<void> {
+async function check(path: string, field?: string): Promise<void> {
+  const persistent = path === '/traffic' || path.startsWith('/logs')
   let samples = 0
   let socket: WebSocket | undefined
   let payload: WebSocket.Data | undefined
@@ -28,22 +29,28 @@ async function check(path: string, field: string): Promise<void> {
       payload = data
       samples++
     },
-    200
+    200,
+    persistent
   )
   try {
-    await stream.start()
+    if (!persistent) await stream.start()
     for (let round = 0; round < 2; round++) {
       const before = samples
-      await stream.setDemand(true)
+      if (persistent) await stream.start()
+      else await stream.setDemand(true)
       for (let i = 0; i < 80; i++) {
-        if (samples > before) break
+        if (field ? samples > before : socket?.readyState === WebSocket.OPEN) break
         await delay(100)
       }
-      assert.ok(samples > before, `No samples for ${path}`)
-      assert.equal(typeof JSON.parse(String(payload))[field], 'number')
+      if (field) {
+        assert.ok(samples > before, `No samples for ${path}`)
+        assert.equal(typeof JSON.parse(String(payload))[field], 'number')
+      }
       assert.ok(socket)
+      assert.equal(socket.readyState, WebSocket.OPEN, `${path} did not open`)
       const current = socket
-      await stream.setDemand(false)
+      if (persistent) stream.stop()
+      else await stream.setDemand(false)
       const stopped = samples
       await delay(1100)
       assert.equal(current.readyState, WebSocket.CLOSED, `${path} transport still open`)
@@ -72,7 +79,12 @@ try {
       exited.then(() => {
         throw new Error('Core exited before checks')
       }),
-      Promise.all([check('/connections?interval=500', 'uploadTotal'), check('/memory', 'inuse')])
+      Promise.all([
+        check('/connections?interval=500', 'uploadTotal'),
+        check('/memory', 'inuse'),
+        check('/traffic', 'up'),
+        check('/logs?level=info')
+      ])
     ])
   } finally {
     core.kill()

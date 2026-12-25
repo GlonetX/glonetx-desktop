@@ -74,3 +74,53 @@ test('unsubscribe terminates the read-only transport without waiting for a close
   disconnectStats(socket)
   assert.equal(terminated, true)
 })
+
+test('persistent streams share one transport even for overlapping starts and restarts', async () => {
+  const sockets = new Set<WebSocket>()
+  const stream = createDemandStream(
+    async () => {
+      const socket = {} as WebSocket
+      sockets.add(socket)
+      return socket
+    },
+    (socket) => sockets.delete(socket),
+    () => undefined,
+    1,
+    true
+  )
+  await Promise.all([stream.start(), stream.start()])
+  assert.equal(sockets.size, 1)
+  const restarting = stream.restart()
+  stream.stop()
+  await restarting
+  assert.equal(sockets.size, 0)
+  await stream.start()
+  assert.equal(sockets.size, 1)
+  stream.stop()
+  assert.equal(sockets.size, 0)
+})
+
+test('a requested stream recovers after the fast retries have run out', async () => {
+  let attempts = 0
+  const recovered = Promise.withResolvers<void>()
+  const stream = createDemandStream(
+    async () => {
+      if (++attempts <= 11) throw new Error('offline')
+      recovered.resolve()
+      return {} as WebSocket
+    },
+    () => undefined,
+    () => undefined,
+    1
+  )
+  const timeout = setTimeout(() => recovered.reject(new Error('no slow retry')), 2000)
+  try {
+    await stream.setDemand(true)
+    await stream.start()
+    await recovered.promise
+    assert.equal(attempts, 12)
+  } finally {
+    clearTimeout(timeout)
+    stream.stop()
+  }
+})
