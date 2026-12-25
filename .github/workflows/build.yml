@@ -138,13 +138,6 @@ jobs:
 
           jq --arg version "$RELEASE_VERSION" '.version = $version' package.json > tmp.json && mv tmp.json package.json
 
-      - name: Select LoongArch Electron distribution
-        if: matrix.arch == 'loong64'
-        shell: bash
-        run: |
-          echo "ELECTRON_MIRROR=https://github.com/darkyzhou/electron-loong64/releases/download/" >> "$GITHUB_ENV"
-          echo "electron_use_remote_checksums=1" >> "$GITHUB_ENV"
-
       - name: Install Build Tools
         if: matrix.os == 'ubuntu-latest' && matrix.format == 'pacman'
         run: |
@@ -231,6 +224,7 @@ jobs:
             pnpm build:win ${{ matrix.format }} --${{ matrix.arch }}
           elif [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
             if [[ "${{ matrix.arch }}" == "loong64" ]]; then
+              # Only the target build needs this mirror. Postinstall uses host Electron.
               export ELECTRON_MIRROR="https://github.com/darkyzhou/electron-loong64/releases/download/"
               export electron_use_remote_checksums=1
               pnpm build:linux ${{ matrix.format }} --${{ matrix.arch }}
