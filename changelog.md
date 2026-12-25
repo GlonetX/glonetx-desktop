@@ -7,6 +7,7 @@
 
 ### Bug Fixes
 
+- 退订连接和内存统计时立即断开传输，避免旧版内核继续发送数据长达 30 秒
 - 修复 Tailscale 页面按钮与当前 HeroUI 版本不兼容导致类型检查失败的问题
 
 ### Core / Dependencies

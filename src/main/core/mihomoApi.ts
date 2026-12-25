@@ -1,4 +1,4 @@
-import { createDemandStream } from './demand-stream'
+import { createDemandStream, disconnectStats } from './demand-stream'
 import axios, { AxiosInstance } from 'axios'
 import { getAppConfig, getControledMihomoConfig } from '../config'
 import { mainWindow } from '..'
@@ -457,7 +457,7 @@ function forwardStats(channel: string, data: WebSocket.Data): void {
 
 const memoryStream = createDemandStream(
   () => mihomoWs('/memory'),
-  closeWebSocket,
+  disconnectStats,
   (data) => forwardStats('mihomoMemory', data),
   wsReconnectDelay
 )
@@ -466,7 +466,7 @@ const connectionsStream = createDemandStream(
     const { connectionInterval = 500 } = await getAppConfig()
     return mihomoWs(`/connections?interval=${connectionInterval}`)
   },
-  closeWebSocket,
+  disconnectStats,
   (data) => forwardStats('mihomoConnections', data),
   wsReconnectDelay
 )

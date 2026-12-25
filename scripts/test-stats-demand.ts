@@ -1,8 +1,9 @@
+import { EventEmitter } from 'node:events'
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type WebSocket from 'ws'
-import { createDemandStream } from '../src/main/core/demand-stream.ts'
+import { createDemandStream, disconnectStats } from '../src/main/core/demand-stream.ts'
 
 function harness() {
   const sockets = new Set<WebSocket>()
@@ -61,4 +62,15 @@ test('discard sockets opened after cancellation, cancel pending retries', async 
   await stream.setDemand(false)
   await delay(10)
   assert.equal(sockets.size, 0)
+})
+
+test('unsubscribe terminates the read-only transport without waiting for a close reply', () => {
+  let terminated = false
+  const socket = Object.assign(new EventEmitter(), {
+    terminate() {
+      terminated = true
+    }
+  }) as unknown as WebSocket
+  disconnectStats(socket)
+  assert.equal(terminated, true)
 })

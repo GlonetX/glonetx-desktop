@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import WebSocket from 'ws'
 import { stageLocalCore } from './local-core.ts'
-import { createDemandStream } from '../src/main/core/demand-stream.ts'
+import { createDemandStream, disconnectStats } from '../src/main/core/demand-stream.ts'
 
 if (process.platform === 'win32') throw new Error('This check requires Unix sockets')
 const [source, digest] = process.argv.slice(2)
@@ -16,10 +16,14 @@ const socketPath = join(folder, 'api.sock')
 
 async function check(path: string, field: string): Promise<void> {
   let samples = 0
+  let socket: WebSocket | undefined
   let payload: WebSocket.Data | undefined
   const stream = createDemandStream(
-    async () => new WebSocket(`ws+unix:${socketPath}:${path}`),
-    (socket) => socket.terminate(),
+    async () => {
+      socket = new WebSocket(`ws+unix:${socketPath}:${path}`)
+      return socket
+    },
+    disconnectStats,
     (data) => {
       payload = data
       samples++
@@ -37,9 +41,12 @@ async function check(path: string, field: string): Promise<void> {
       }
       assert.ok(samples > before, `No samples for ${path}`)
       assert.equal(typeof JSON.parse(String(payload))[field], 'number')
+      assert.ok(socket)
+      const current = socket
       await stream.setDemand(false)
       const stopped = samples
       await delay(1100)
+      assert.equal(current.readyState, WebSocket.CLOSED, `${path} transport still open`)
       assert.equal(samples, stopped)
     }
     console.log(path, 'two subscribe/unsubscribe cycles passed')

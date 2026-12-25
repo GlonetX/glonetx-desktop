@@ -1,5 +1,13 @@
 import type WebSocket from 'ws'
 
+// The local controller streams are receive-only. Some versions never read the
+// close frame, so a graceful ws.close() can keep snapshots running for 30s.
+export function disconnectStats(socket: WebSocket): void {
+  socket.removeAllListeners()
+  socket.on('error', () => {})
+  socket.terminate()
+}
+
 // Core readiness and UI demand are independent. A reconnect must satisfy both,
 // even if the window closes while an authenticated socket is being created.
 export function createDemandStream(
