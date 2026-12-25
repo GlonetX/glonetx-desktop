@@ -1,0 +1,64 @@
+import { strict as assert } from 'node:assert'
+import { test } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import type WebSocket from 'ws'
+import { createDemandStream } from '../src/main/core/demand-stream.ts'
+
+function harness() {
+  const sockets = new Set<WebSocket>()
+  let delivered = 0
+  const stream = createDemandStream(
+    async () => {
+      const socket = {} as WebSocket
+      sockets.add(socket)
+      return socket
+    },
+    (socket) => sockets.delete(socket),
+    () => delivered++,
+    1
+  )
+  const simulateMinute = (): number => {
+    const before = delivered
+    for (let tick = 0; tick < 120; tick++) {
+      for (const socket of sockets) socket.onmessage?.({ data: '{}' } as WebSocket.MessageEvent)
+    }
+    return delivered - before
+  }
+  return { stream, sockets, simulateMinute }
+}
+
+test('one minute at 500ms: hidden, visible, hidden, restarted', async () => {
+  const { stream, sockets, simulateMinute } = harness()
+  await stream.start()
+  assert.equal(simulateMinute(), 0)
+  await Promise.all([stream.setDemand(true), stream.setDemand(true), stream.start()])
+  assert.equal(simulateMinute(), 120)
+  await stream.setDemand(false)
+  await stream.restart()
+  assert.equal(simulateMinute(), 0)
+  stream.stop()
+  await stream.setDemand(true)
+  assert.equal(sockets.size, 0)
+  await stream.start()
+  assert.equal(simulateMinute(), 120)
+  stream.stop()
+  assert.equal(sockets.size, 0)
+})
+
+test('discard sockets opened after cancellation, cancel pending retries', async () => {
+  const { stream, sockets, simulateMinute } = harness()
+  await stream.start()
+  await Promise.all([stream.setDemand(true), stream.setDemand(false), stream.setDemand(true)])
+  assert.equal(sockets.size, 1)
+  const [socket] = sockets
+  sockets.delete(socket)
+  socket.onclose?.({} as WebSocket.CloseEvent)
+  await delay(10)
+  assert.equal(simulateMinute(), 120)
+  const [next] = sockets
+  sockets.delete(next)
+  next.onclose?.({} as WebSocket.CloseEvent)
+  await stream.setDemand(false)
+  await delay(10)
+  assert.equal(sockets.size, 0)
+})

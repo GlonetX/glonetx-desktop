@@ -21,6 +21,7 @@ import {
   type ConnectionGroup
 } from '@renderer/components/connections/connection-groups'
 import { CgClose, CgTrash } from 'react-icons/cg'
+import { useStatsDemand } from '@renderer/hooks/use-stats-demand'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { includesIgnoreCase } from '@renderer/utils/includes'
 import { getIconDataURL, getAppName } from '@renderer/utils/ipc'
@@ -419,16 +420,14 @@ const Connections: React.FC = () => {
       }
     }
 
-    window.electron.ipcRenderer.on('mihomoConnections', handleConnections)
-
-    return (): void => {
-      window.electron.ipcRenderer.removeAllListeners('mihomoConnections')
-    }
+    return window.electron.ipcRenderer.on('mihomoConnections', handleConnections)
   }, [connectionInterval])
 
   useEffect(() => {
     pausedRef.current = paused
   }, [paused])
+
+  useStatsDemand('connections', !paused)
 
   const processAppNameQueue = useCallback(async () => {
     if (processingAppNames.current.size >= 3 || appNameRequestQueue.current.size === 0) return

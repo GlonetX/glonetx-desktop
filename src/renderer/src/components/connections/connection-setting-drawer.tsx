@@ -202,11 +202,12 @@ const ConnectionSettingDrawer: React.FC<Props> = (props) => {
                     <Button
                       size="sm"
                       variant="primary"
-                      onPress={() => {
+                      onPress={async () => {
                         const actualValue = Math.min(10000, Math.max(100, intervalInput))
                         setIntervalInput(actualValue)
-                        patchAppConfig({ connectionInterval: actualValue })
-                        restartMihomoConnections()
+                        if (await patchAppConfig({ connectionInterval: actualValue })) {
+                          await restartMihomoConnections()
+                        }
                       }}
                     >
                       确认

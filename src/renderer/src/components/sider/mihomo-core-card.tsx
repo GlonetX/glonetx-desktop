@@ -9,6 +9,7 @@ import { CSS } from '@dnd-kit/utilities'
 import { useLocation } from 'react-router-dom'
 import PubSub from 'pubsub-js'
 import useSWR from 'swr'
+import { useStatsDemand } from '@renderer/hooks/use-stats-demand'
 import { useAppConfig } from '@renderer/hooks/use-app-config'
 import { LuCpu } from 'react-icons/lu'
 import { notify } from '@renderer/utils/notification'
@@ -62,6 +63,8 @@ const MihomoCoreCard: React.FC<Props> = (props) => {
       unsubscribeCoreStarted()
     }
   }, [])
+
+  useStatsDemand('memory', !iconOnly && mihomoCoreCardStatus === 'col-span-2')
 
   if (iconOnly) {
     return (

@@ -3,6 +3,7 @@ import { registerIpcMainHandlers } from './utils/ipc'
 import { app, shell, BrowserWindow, Menu, type IpcMainEvent } from 'electron'
 import { getAppConfig } from './config'
 import { quitWithoutCore, startCore, stopCore } from './core/manager'
+import { setStatsDemand } from './core/mihomoApi'
 import { stopNetworkDetection } from './core/network'
 import { disableSysProxySync, triggerSysProxy } from './sys/sysproxy'
 import icon from '../../resources/icon.png?asset'
@@ -284,6 +285,35 @@ export async function createWindow(appConfig?: AppConfig): Promise<void> {
       }
     })
     windowStateManager.attach(mainWindow)
+    const statsWindow = mainWindow
+    const contents = statsWindow.webContents
+    const demand = { connections: false, memory: false }
+    const syncStats = (): void => {
+      const visible =
+        !statsWindow.isDestroyed() && statsWindow.isVisible() && !statsWindow.isMinimized()
+      void setStatsDemand('connections', visible && demand.connections)
+      void setStatsDemand('memory', visible && demand.memory)
+    }
+    const resetStats = (): void => {
+      demand.connections = demand.memory = false
+      syncStats()
+    }
+    statsWindow.on('show', syncStats)
+    statsWindow.on('hide', syncStats)
+    statsWindow.on('minimize', syncStats)
+    statsWindow.on('restore', syncStats)
+    contents.on('ipc-message', (event, channel, kind, active) => {
+      if (channel !== 'stats-demand' || event.senderFrame !== contents.mainFrame) return
+      if ((kind === 'connections' || kind === 'memory') && typeof active === 'boolean') {
+        demand[kind as keyof typeof demand] = active
+        syncStats()
+      }
+    })
+    contents.on('did-start-navigation', (details) => {
+      if (details.isMainFrame && !details.isSameDocument) resetStats()
+    })
+    contents.on('render-process-gone', resetStats)
+    contents.once('destroyed', resetStats)
     const initialContentPromise = waitForInitialContent(mainWindow)
     mainWindow.webContents.on('did-fail-load', () => {
       mainWindow?.webContents.reload()

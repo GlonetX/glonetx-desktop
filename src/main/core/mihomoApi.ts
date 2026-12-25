@@ -1,3 +1,4 @@
+import { createDemandStream } from './demand-stream'
 import axios, { AxiosInstance } from 'axios'
 import { getAppConfig, getControledMihomoConfig } from '../config'
 import { mainWindow } from '..'
@@ -14,15 +15,9 @@ let axiosIns: AxiosInstance = null!
 let mihomoTrafficWs: WebSocket | null = null
 let trafficRetry = 10
 let trafficReconnectTimer: NodeJS.Timeout | null = null
-let mihomoMemoryWs: WebSocket | null = null
-let memoryRetry = 10
-let memoryReconnectTimer: NodeJS.Timeout | null = null
 let mihomoLogsWs: WebSocket | null = null
 let logsRetry = 10
 let logsReconnectTimer: NodeJS.Timeout | null = null
-let mihomoConnectionsWs: WebSocket | null = null
-let connectionsRetry = 10
-let connectionsReconnectTimer: NodeJS.Timeout | null = null
 let axiosMode: 'direct' | 'service' | null = null
 const wsReconnectDelay = 1000
 
@@ -390,59 +385,6 @@ const mihomoTraffic = async (): Promise<void> => {
   }
 }
 
-export const startMihomoMemory = async (): Promise<void> => {
-  if (isWebSocketActive(mihomoMemoryWs)) return
-  if (memoryReconnectTimer) {
-    clearTimeout(memoryReconnectTimer)
-    memoryReconnectTimer = null
-  }
-  await mihomoMemory()
-}
-
-export const stopMihomoMemory = (): void => {
-  memoryRetry = 10
-  if (memoryReconnectTimer) {
-    clearTimeout(memoryReconnectTimer)
-    memoryReconnectTimer = null
-  }
-  if (mihomoMemoryWs) {
-    closeWebSocket(mihomoMemoryWs)
-    mihomoMemoryWs = null
-  }
-}
-
-const mihomoMemory = async (): Promise<void> => {
-  const ws = await mihomoWs('/memory')
-  mihomoMemoryWs = ws
-
-  ws.onmessage = (e): void => {
-    const data = e.data as string
-    memoryRetry = 10
-    try {
-      mainWindow?.webContents.send('mihomoMemory', JSON.parse(data) as ControllerMemory)
-    } catch {
-      // ignore
-    }
-  }
-
-  ws.onclose = (): void => {
-    if (mihomoMemoryWs === ws) {
-      mihomoMemoryWs = null
-    }
-    if (mihomoMemoryWs !== null || !memoryRetry || memoryReconnectTimer) return
-
-    memoryRetry--
-    memoryReconnectTimer = setTimeout(() => {
-      memoryReconnectTimer = null
-      mihomoMemory().catch(() => {})
-    }, wsReconnectDelay)
-  }
-
-  ws.onerror = (): void => {
-    ws.close()
-  }
-}
-
 export const startMihomoLogs = async (): Promise<void> => {
   if (isWebSocketActive(mihomoLogsWs)) return
   if (logsReconnectTimer) {
@@ -505,61 +447,36 @@ const mihomoLogs = async (): Promise<void> => {
   }
 }
 
-export const startMihomoConnections = async (): Promise<void> => {
-  if (isWebSocketActive(mihomoConnectionsWs)) return
-  if (connectionsReconnectTimer) {
-    clearTimeout(connectionsReconnectTimer)
-    connectionsReconnectTimer = null
-  }
-  await mihomoConnections()
-}
-
-export const stopMihomoConnections = (): void => {
-  connectionsRetry = 10
-  if (connectionsReconnectTimer) {
-    clearTimeout(connectionsReconnectTimer)
-    connectionsReconnectTimer = null
-  }
-  if (mihomoConnectionsWs) {
-    closeWebSocket(mihomoConnectionsWs)
-    mihomoConnectionsWs = null
+function forwardStats(channel: string, data: WebSocket.Data): void {
+  try {
+    mainWindow?.webContents.send(channel, JSON.parse(data as string))
+  } catch {
+    // Ignore malformed data and windows destroyed during delivery.
   }
 }
 
-export const restartMihomoConnections = async (): Promise<void> => {
-  stopMihomoConnections()
-  await startMihomoConnections()
-}
+const memoryStream = createDemandStream(
+  () => mihomoWs('/memory'),
+  closeWebSocket,
+  (data) => forwardStats('mihomoMemory', data),
+  wsReconnectDelay
+)
+const connectionsStream = createDemandStream(
+  async () => {
+    const { connectionInterval = 500 } = await getAppConfig()
+    return mihomoWs(`/connections?interval=${connectionInterval}`)
+  },
+  closeWebSocket,
+  (data) => forwardStats('mihomoConnections', data),
+  wsReconnectDelay
+)
 
-const mihomoConnections = async (): Promise<void> => {
-  const { connectionInterval = 500 } = await getAppConfig()
-  const ws = await mihomoWs(`/connections?interval=${connectionInterval}`)
-  mihomoConnectionsWs = ws
+export const startMihomoMemory = memoryStream.start
+export const stopMihomoMemory = memoryStream.stop
+export const startMihomoConnections = connectionsStream.start
+export const stopMihomoConnections = connectionsStream.stop
+export const restartMihomoConnections = connectionsStream.restart
 
-  ws.onmessage = (e): void => {
-    const data = e.data as string
-    connectionsRetry = 10
-    try {
-      mainWindow?.webContents.send('mihomoConnections', JSON.parse(data) as ControllerConnections)
-    } catch {
-      // ignore
-    }
-  }
-
-  ws.onclose = (): void => {
-    if (mihomoConnectionsWs === ws) {
-      mihomoConnectionsWs = null
-    }
-    if (mihomoConnectionsWs !== null || !connectionsRetry || connectionsReconnectTimer) return
-
-    connectionsRetry--
-    connectionsReconnectTimer = setTimeout(() => {
-      connectionsReconnectTimer = null
-      mihomoConnections().catch(() => {})
-    }, wsReconnectDelay)
-  }
-
-  ws.onerror = (): void => {
-    ws.close()
-  }
+export function setStatsDemand(kind: 'memory' | 'connections', active: boolean): Promise<void> {
+  return (kind === 'memory' ? memoryStream : connectionsStream).setDemand(active)
 }
