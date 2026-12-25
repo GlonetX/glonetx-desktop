@@ -10,6 +10,9 @@ on:
       - 'scripts/test-ssid-policy.ts'
       - 'src/main/utils/ipc.ts'
       - 'scripts/test-log-delivery.ts'
+      - 'scripts/test-log-history.ts'
+      - 'src/renderer/src/utils/mihomo-log-history.ts'
+      - 'src/renderer/src/utils/mihomo-log-store.ts'
       - 'src/main/utils/log-delivery.ts'
       - 'src/main/utils/log.ts'
       - 'scripts/test-traffic-display.ts'
@@ -38,4 +41,12 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node --test scripts/test-ssid-policy.ts scripts/test-log-delivery.ts scripts/test-traffic-display.ts scripts/test-stats-demand.ts scripts/test-connection-history.ts scripts/test-core-staging.ts
+      - run: >-
+          node --test
+          scripts/test-ssid-policy.ts
+          scripts/test-log-delivery.ts
+          scripts/test-log-history.ts
+          scripts/test-traffic-display.ts
+          scripts/test-stats-demand.ts
+          scripts/test-connection-history.ts
+          scripts/test-core-staging.ts
