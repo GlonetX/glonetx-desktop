@@ -51,7 +51,8 @@ const MihomoCoreCard: React.FC<Props> = (props) => {
     const unsubscribeMihomoMemory = window.electron.ipcRenderer.on(
       'mihomoMemory',
       (_e, info: ControllerMemory) => {
-        setMem(info.inuse)
+        // The first frame on each new memory stream is a synthetic zero.
+        if (info.inuse > 0) setMem(info.inuse)
       }
     )
     const unsubscribeCoreStarted = window.electron.ipcRenderer.on('core-started', () => {

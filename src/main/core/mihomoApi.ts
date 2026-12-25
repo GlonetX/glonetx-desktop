@@ -1,3 +1,4 @@
+import { createTrafficDisplay } from './traffic-display'
 import { createDemandStream, disconnectStats } from './demand-stream'
 import axios, { AxiosInstance } from 'axios'
 import { getAppConfig, getControledMihomoConfig } from '../config'
@@ -343,14 +344,22 @@ export const stopMihomoTraffic = (): void => {
 const mihomoTraffic = async (): Promise<void> => {
   const ws = await mihomoWs('/traffic')
   mihomoTrafficWs = ws
+  const sampleDisplay = createTrafficDisplay()
 
   ws.onmessage = async (e): Promise<void> => {
     const data = e.data as string
     const json = JSON.parse(data) as ControllerTraffic
     trafficRetry = 10
     try {
-      mainWindow?.webContents.send('mihomoTraffic', json)
-      if (process.platform !== 'linux') {
+      const { showTraffic = false, customTrayIcon = '' } =
+        process.platform === 'darwin' ? await getAppConfig() : {}
+      if (ws !== mihomoTrafficWs) return
+      const visible = Boolean(mainWindow?.isVisible() && !mainWindow.isMinimized())
+      const display = sampleDisplay(json, tray, visible, showTraffic, customTrayIcon)
+      if (display.sendMain) {
+        mainWindow?.webContents.send('mihomoTraffic', json, display.history)
+      }
+      if (display.updateTooltip && process.platform !== 'linux') {
         tray?.setToolTip(
           '↑' +
             `${calcTraffic(json.up)}/s`.padStart(9) +
@@ -358,7 +367,7 @@ const mihomoTraffic = async (): Promise<void> => {
             `${calcTraffic(json.down)}/s`.padStart(9)
         )
       }
-      floatingWindow?.webContents.send('mihomoTraffic', json)
+      if (floatingWindow?.isVisible()) floatingWindow.webContents.send('mihomoTraffic', json)
       if (customTrayWindow && !customTrayWindow.isDestroyed() && customTrayWindow.isVisible()) {
         customTrayWindow.webContents.send('mihomoTraffic', json)
       }

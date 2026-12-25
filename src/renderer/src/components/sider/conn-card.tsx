@@ -68,28 +68,24 @@ const ConnCard: React.FC<Props> = (props) => {
       .fill(0)
       .map((v, i) => ({ traffic: v, index: i }))
   )
-  const updateTimeoutRef = useRef<NodeJS.Timeout | null>(null)
 
   const transform = tf ? { x: tf.x, y: tf.y, scaleX: 1, scaleY: 1 } : null
 
   useEffect(() => {
-    const handleTraffic = async (_e: unknown, info: ControllerTraffic): Promise<void> => {
-      setUpload(info.up)
-      setDownload(info.down)
-
-      if (updateTimeoutRef.current) {
-        clearTimeout(updateTimeoutRef.current)
+    const handleTraffic = async (
+      _e: unknown,
+      info: ControllerTraffic,
+      history: number[]
+    ): Promise<void> => {
+      if (!document.hidden) {
+        setUpload(info.up)
+        setDownload(info.down)
+        setTrafficData((previous) =>
+          previous.every(({ traffic }, i) => traffic === history[i])
+            ? previous
+            : history.map((traffic, index) => ({ traffic, index }))
+        )
       }
-
-      updateTimeoutRef.current = setTimeout(() => {
-        setTrafficData((prev) => {
-          const newData = [...prev]
-          newData.shift()
-          newData.push({ traffic: info.up + info.down, index: Date.now() })
-          return newData
-        })
-        updateTimeoutRef.current = null
-      }, 100)
 
       if (platform === 'darwin' && showTrafficRef.current) {
         if (drawing) return
@@ -112,14 +108,7 @@ const ConnCard: React.FC<Props> = (props) => {
       }
     }
 
-    window.electron.ipcRenderer.on('mihomoTraffic', handleTraffic)
-
-    return (): void => {
-      window.electron.ipcRenderer.removeAllListeners('mihomoTraffic')
-      if (updateTimeoutRef.current) {
-        clearTimeout(updateTimeoutRef.current)
-      }
-    }
+    return window.electron.ipcRenderer.on('mihomoTraffic', handleTraffic)
   }, [])
 
   if (iconOnly) {
