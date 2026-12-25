@@ -32,12 +32,15 @@ export async function getCurrentSSID(): Promise<string | undefined> {
 }
 
 let lastSSID: string | undefined
+let timer: NodeJS.Timeout | undefined
+let generation = 0
 export async function checkSSID(): Promise<void> {
+  const current = generation
   try {
     const { pauseSSID = [] } = await getAppConfig()
     if (pauseSSID.length === 0) return
     const currentSSID = await getCurrentSSID()
-    if (currentSSID === lastSSID) return
+    if (current !== generation || currentSSID === lastSSID) return
     lastSSID = currentSSID
     if (currentSSID && pauseSSID.includes(currentSSID)) {
       await patchControledMihomoConfig({ mode: 'direct' })
@@ -56,8 +59,13 @@ export async function checkSSID(): Promise<void> {
 }
 
 export async function startSSIDCheck(): Promise<void> {
+  const current = ++generation
+  clearInterval(timer)
+  timer = undefined
+  const { pauseSSID } = await getAppConfig()
+  if (!pauseSSID?.length || current !== generation) return
   await checkSSID()
-  setInterval(checkSSID, 30000)
+  if (current === generation) timer = setInterval(checkSSID, 30000)
 }
 
 async function getSSIDByAirport(): Promise<string | undefined> {

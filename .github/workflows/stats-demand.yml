@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/stats-demand.yml'
       - 'scripts/test-stats-demand.ts'
+      - 'src/main/sys/ssid.ts'
+      - 'src/main/utils/ipc.ts'
       - 'scripts/test-log-delivery.ts'
       - 'src/main/utils/log-delivery.ts'
       - 'src/main/utils/log.ts'

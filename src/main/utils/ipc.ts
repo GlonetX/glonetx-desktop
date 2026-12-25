@@ -1,4 +1,5 @@
 import { app, ipcMain } from 'electron'
+import { startSSIDCheck } from '../sys/ssid'
 import {
   mihomoChangeProxy,
   mihomoCloseConnections,
@@ -186,6 +187,7 @@ async function patchAppConfigWithServiceSync(patch: Partial<AppConfig>): Promise
     validateWebhookConfig({ ...webhook, ...patch.webhook })
   }
   const nextConfig = await patchAppConfig(await normalizeServiceModePatch(patch))
+  if ('pauseSSID' in patch) void startSSIDCheck().catch(() => {})
 
   if (!('saveLogs' in patch || 'maxLogFileSizeMB' in patch || 'serviceCpuAffinity' in patch)) {
     return nextConfig
