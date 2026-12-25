@@ -364,7 +364,7 @@ const AdvancedSettings: React.FC = () => {
         </>
       )}
       <SettingItem compatKey="legacy" title="在特定的 WiFi SSID 下直连">
-        {pauseSSIDInput.join('') !== pauseSSIDArray.join('') && (
+        {JSON.stringify(pauseSSIDInput) !== JSON.stringify(pauseSSIDArray) && (
           <Button
             size="sm"
             onPress={() => {

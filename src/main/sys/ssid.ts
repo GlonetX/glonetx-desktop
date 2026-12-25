@@ -1,6 +1,7 @@
-import { exec } from 'child_process'
+import { exec, execFile } from 'child_process'
 import { promisify } from 'util'
-import { getAppConfig, patchControledMihomoConfig } from '../config'
+import { createSSIDPolicy, parseCurrentSSID } from './ssid-policy'
+import { getAppConfig, getControledMihomoConfig, patchControledMihomoConfig } from '../config'
 import { patchMihomoConfig } from '../core/mihomoApi'
 import { mainWindow } from '..'
 import { ipcMain, net } from 'electron'
@@ -31,41 +32,46 @@ export async function getCurrentSSID(): Promise<string | undefined> {
   return undefined
 }
 
-let lastSSID: string | undefined
+const syncPolicy = createSSIDPolicy(
+  async () => (await getControledMihomoConfig()).mode ?? 'rule',
+  async (mode) => {
+    await patchControledMihomoConfig({ mode })
+    // A stopped controller will read the saved mode on its next startup.
+    await patchMihomoConfig({ mode }).catch(() => {})
+    mainWindow?.webContents.send('controledMihomoConfigUpdated')
+    ipcMain.emit('updateTrayMenu')
+  }
+)
+
 let timer: NodeJS.Timeout | undefined
 let generation = 0
-export async function checkSSID(): Promise<void> {
-  const current = generation
-  try {
-    const { pauseSSID = [] } = await getAppConfig()
-    if (pauseSSID.length === 0) return
-    const currentSSID = await getCurrentSSID()
-    if (current !== generation || currentSSID === lastSSID) return
-    lastSSID = currentSSID
-    if (currentSSID && pauseSSID.includes(currentSSID)) {
-      await patchControledMihomoConfig({ mode: 'direct' })
-      await patchMihomoConfig({ mode: 'direct' })
-      mainWindow?.webContents.send('controledMihomoConfigUpdated')
-      ipcMain.emit('updateTrayMenu')
-    } else {
-      await patchControledMihomoConfig({ mode: 'rule' })
-      await patchMihomoConfig({ mode: 'rule' })
-      mainWindow?.webContents.send('controledMihomoConfigUpdated')
-      ipcMain.emit('updateTrayMenu')
-    }
-  } catch {
-    // ignore
-  }
-}
+let pending = Promise.resolve()
 
 export async function startSSIDCheck(): Promise<void> {
   const current = ++generation
-  clearInterval(timer)
-  timer = undefined
-  const { pauseSSID } = await getAppConfig()
-  if (!pauseSSID?.length || current !== generation) return
-  await checkSSID()
-  if (current === generation) timer = setInterval(checkSSID, 30000)
+  clearTimeout(timer)
+  const { pauseSSID = [] } = await getAppConfig()
+
+  async function check(): Promise<void> {
+    if (current !== generation) return
+    try {
+      const ssid = pauseSSID.length ? await getCurrentSSID() : undefined
+      if (current !== generation) return
+      // A rule edit during an in-flight mode change must be applied last.
+      pending = pending
+        .then(() => {
+          if (current === generation) return syncPolicy(ssid, pauseSSID)
+          return undefined
+        })
+        .catch(() => {})
+      await pending
+    } finally {
+      if (current === generation && pauseSSID.length) {
+        timer = setTimeout(() => void check().catch(() => {}), 30000)
+      }
+    }
+  }
+  await check()
 }
 
 async function getSSIDByAirport(): Promise<string | undefined> {
@@ -85,17 +91,10 @@ async function getSSIDByAirport(): Promise<string | undefined> {
 }
 
 async function getSSIDByNetworksetup(): Promise<string | undefined> {
-  const execPromise = promisify(exec)
-  if (net.isOnline()) {
-    const service = await getDefaultDevice()
-    const { stdout } = await execPromise(`networksetup -listpreferredwirelessnetworks ${service}`)
-    if (stdout.trim().startsWith('Preferred networks on')) {
-      if (stdout.split('\n').length > 1) {
-        return stdout.split('\n')[1].trim()
-      }
-    }
-  }
-  return undefined
+  if (!net.isOnline()) return undefined
+  const device = await getDefaultDevice()
+  const { stdout } = await promisify(execFile)('networksetup', ['-getairportnetwork', device])
+  return parseCurrentSSID(stdout)
 }
 
 async function getSSIDByNetsh(): Promise<string | undefined> {
