@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+while read -r local_ref head remote_ref base; do
+  case "$remote_ref" in refs/heads/*) ;; *) continue ;; esac
+  case "$local_ref" in '(delete)') continue ;; esac
+  python3 .github/scripts/changelog.py --base "$base" --head "$head"
+done

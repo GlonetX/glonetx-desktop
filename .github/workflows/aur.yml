@@ -1,30 +1,26 @@
 name: AUR
 
 on:
-  workflow_call:
-    secrets:
-      AUR_SSH_PRIVATE_KEY:
-        required: false
   workflow_dispatch:
+    inputs:
+      package:
+        description: AUR package to update
+        type: choice
+        options: [sparkle-rolling-bin, sparkle-git, sparkle-electron-git]
 
 permissions:
   contents: read
 
 concurrency:
   group: aur
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   publish:
+    if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
-    strategy:
-      fail-fast: false
-      matrix:
-        package:
-          - sparkle-rolling-bin
-          - sparkle-git
-          - sparkle-electron-git
+    timeout-minutes: 15
     steps:
       - name: Check AUR Credentials
         id: creds
@@ -41,36 +37,26 @@ jobs:
           fi
 
       - name: Install Dependencies
+        if: steps.creds.outputs.available == 'true'
         run: pacman -Syu --noconfirm git github-cli jq
 
       - name: Checkout
+        if: steps.creds.outputs.available == 'true'
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Configure Git
+        if: steps.creds.outputs.available == 'true'
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
-      - name: Check Package Changes
-        id: changes
-        env:
-          PACKAGE: ${{ matrix.package }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          files=$(git diff-tree --root --no-commit-id --name-only -r --first-parent -m HEAD -- "aur/${PACKAGE}/")
-          if [[ "$PACKAGE" == sparkle-rolling-bin || -n "$files" ]]; then
-            echo "changed=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "changed=false" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Update Package Metadata
-        if: steps.changes.outputs.changed == 'true'
+        if: steps.creds.outputs.available == 'true'
         id: package
         env:
           GH_TOKEN: ${{ github.token }}
-          PACKAGE: ${{ matrix.package }}
+          PACKAGE: ${{ inputs.package }}
         shell: bash
         run: |
           set -euo pipefail
@@ -78,7 +64,8 @@ jobs:
 
           if [[ "$PACKAGE" == sparkle-rolling-bin ]]; then
             release=$(gh api "repos/${GITHUB_REPOSITORY}/releases/tags/rolling")
-            release_version=$(jq -er '.assets[].name | select(endswith("-amd64.deb")) | sub("^sparkle-linux-"; "") | sub("-amd64.deb$"; "")' <<< "$release")
+            release_version=$(gh release download rolling --pattern latest.yml --output - | sed -n 's/^version: //p')
+            [[ "$release_version" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rolling-[a-f0-9]+$ ]]
             pkgver=${release_version/-rolling-/.r$(git rev-list --count HEAD).}
             amd64_sha256=$(jq -er --arg name "sparkle-linux-${release_version}-amd64.deb" '.assets[] | select(.name == $name).digest | sub("^sha256:"; "")' <<< "$release")
             arm64_sha256=$(jq -er --arg name "sparkle-linux-${release_version}-arm64.deb" '.assets[] | select(.name == $name).digest | sub("^sha256:"; "")' <<< "$release")
@@ -95,9 +82,9 @@ jobs:
           echo "pkgver=$pkgver" >> "$GITHUB_OUTPUT"
 
       - name: Generate Package Metadata
-        if: steps.changes.outputs.changed == 'true'
+        if: steps.creds.outputs.available == 'true'
         env:
-          PACKAGE: ${{ matrix.package }}
+          PACKAGE: ${{ inputs.package }}
         shell: bash
         run: |
           set -euo pipefail
@@ -106,11 +93,11 @@ jobs:
           runuser -u builder -- bash -c "cd 'aur/${PACKAGE}' && makepkg --printsrcinfo > .SRCINFO"
 
       - name: Publish AUR Package
-        if: steps.changes.outputs.changed == 'true' && steps.creds.outputs.available == 'true'
+        if: steps.creds.outputs.available == 'true'
         uses: KSXGitHub/github-actions-deploy-aur@084b0d9b15415bf9cdb65d44dad1efe37a354050
         with:
-          pkgname: ${{ matrix.package }}
-          asset_dir: aur/${{ matrix.package }}
+          pkgname: ${{ inputs.package }}
+          asset_dir: aur/${{ inputs.package }}
           commit_username: xishang
           commit_email: xishang02@gmail.com
           ssh_private_key: ${{ secrets.AUR_SSH_PRIVATE_KEY }}

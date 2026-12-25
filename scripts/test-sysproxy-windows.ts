@@ -9,7 +9,7 @@
  *    再用 readWindowsSystemProxy 读回来，验证 reg query 的解析没有写错。
  *    runner 是一次性的，改注册表不影响任何东西，退出前会还原。
  *
- * 用法：tsx scripts/test-sysproxy-windows.ts
+ * 运行 node scripts/test-sysproxy-windows.ts
  */
 
 import { execFile } from 'child_process'
@@ -18,8 +18,8 @@ import {
   evaluateWindowsDrift,
   WINDOWS_INTERNET_SETTINGS_KEY,
   readWindowsSystemProxy
-} from '../src/main/sys/winproxy'
-import type { WindowsSystemProxy } from '../src/main/sys/winproxy'
+} from '../src/main/sys/winproxy.ts'
+import type { WindowsSystemProxy } from '../src/main/sys/winproxy.ts'
 
 const execFilePromise = promisify(execFile)
 

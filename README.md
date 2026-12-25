@@ -3,10 +3,16 @@
 <h3 align="center">Another <a href="https://github.com/MetaCubeX/mihomo">Mihomo</a> GUI</h3>
 
 <p align="center">
-  <a href="https://github.com/xishang0128/sparkle/releases/latest"><img src="https://img.shields.io/github/v/release/xishang0128/sparkle?label=latest"></a>
-  <a href="https://github.com/xishang0128/sparkle/releases/tag/rolling"><img src="https://img.shields.io/badge/-rolling-orange"></a>
+  <a href="https://github.com/GlonetX/glonetx-desktop/releases/latest"><img src="https://img.shields.io/github/v/release/GlonetX/glonetx-desktop?label=latest"></a>
+  <a href="https://github.com/GlonetX/glonetx-desktop/releases/tag/rolling"><img src="https://img.shields.io/badge/-rolling-orange"></a>
   <a href="https://t.me/+y7rcYjEKIiI1NzZl"><img src="https://img.shields.io/badge/Telegram-Group-blue?logo=telegram"></a>
 </p>
+
+[GlonetX 更新日志](ChangeLog.md) · [正式发布与校验文件](https://github.com/GlonetX/glonetx-desktop/releases/latest)
+
+每次提交请同步递增本仓库版本，在 `ChangeLog.md` 顶部按版本记录具体变更。首次克隆可执行 `git config --local core.hooksPath .githooks` 启用提交和推送检查。版本记录包含开发中的改动，正式包以 Releases 为准。
+
+在 [Android 的 Core tools](https://github.com/GlonetX/glonetx-android/actions/workflows/update-dependencies.yaml) 中选择 `desktop-cores`，待六份内核构建成功后，在一天内从 **Desktop release** 选择稳定版或滚动版。默认仅构建，正式版使用纯数字标签以兼容旧版更新器。
 
 ## 特性
 

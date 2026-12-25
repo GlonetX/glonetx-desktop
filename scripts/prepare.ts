@@ -3,7 +3,7 @@ import AdmZip from 'adm-zip'
 import path from 'path'
 import zlib from 'zlib'
 import { extract } from 'tar'
-import { stageLocalCore } from './local-core.ts'
+import { stageLocalCore, stagePackageCore } from './local-core.ts'
 import { systemCoreOnlyBuild } from './build-env.ts'
 
 const cwd = process.cwd()
@@ -497,12 +497,27 @@ const tasks: Task[] = [
 // back to an upstream download when the caller supplied an invalid digest.
 const localCore = process.env.GLONETX_LOCAL_CORE
 const localDigest = process.env.GLONETX_LOCAL_CORE_SHA256
-if (localCore !== undefined || localDigest !== undefined) {
+const coreDirectory = process.env.GLONETX_CORE_DIRECTORY
+const revision = process.env.GLONETX_CORE_REVISION
+if (coreDirectory !== undefined || revision !== undefined) {
+  if (!coreDirectory || !revision || systemCoreOnlyBuild || localCore || localDigest) {
+    throw new Error('A paired build requires one pinned GlonetX Core')
+  }
+  stagePackageCore(coreDirectory, revision, arch, path.join(cwd, 'extra', 'sidecar'))
+  tasks.splice(
+    tasks.findIndex((task) => task.name === 'mihomo'),
+    1
+  )
+  console.log('[INFO]: Staged GlonetX Core', revision, platform, arch)
+} else if (localCore !== undefined || localDigest !== undefined) {
   if (!localCore || !localDigest || systemCoreOnlyBuild || arch !== process.arch) {
     throw new Error('Local core requires a path, SHA-256 and a native bundled build')
   }
   stageLocalCore(localCore, localDigest, path.join(cwd, 'extra', 'sidecar'))
-  tasks.splice(tasks.findIndex((task) => task.name === 'mihomo'), 1)
+  tasks.splice(
+    tasks.findIndex((task) => task.name === 'mihomo'),
+    1
+  )
   console.log('[INFO]: Using verified local mihomo binary')
 }
 

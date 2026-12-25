@@ -1,10 +1,11 @@
 import axios from 'axios'
+import { releaseNotes } from './release-notes.ts'
 import { readFileSync } from 'fs'
 
 const chat_id = '@MihomoPartyChannel'
 const pkg = readFileSync('package.json', 'utf-8')
-const changelog = readFileSync('changelog.md', 'utf-8')
 const { version } = JSON.parse(pkg)
+const changelog = releaseNotes(version)
 const downloadUrl = `https://github.com/mihomo-party-org/mihomo-party/releases/download/v${version}`
 let content = `<b>🌟 <a href="https://github.com/mihomo-party-org/mihomo-party/releases/tag/v${version}">Mihomo Party v${version}</a> 正式发布</b>\n\n`
 for (const line of changelog.split('\n')) {

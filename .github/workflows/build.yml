@@ -1,147 +1,68 @@
-name: Build
-
+name: Desktop packages
 on:
   workflow_call:
     inputs:
-      channel:
-        description: 'Build channel'
-        required: true
-        type: string
       version:
-        description: 'Stable version without the v prefix'
-        required: false
-        type: string
-      release_tag:
-        description: 'GitHub Release tag containing the artifacts'
         required: true
         type: string
-      bundled_desktop_sha:
-        description: 'For a paired build, checkout this desktop revision and use the caller-provided core artifacts'
-        required: false
+      tag:
+        required: true
         type: string
-
+      previous:
+        required: true
+        type: string
+      core_run:
+        required: true
+        type: string
+      revision:
+        required: true
+        type: string
 permissions:
+  actions: read
   contents: read
 
 jobs:
   build:
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: windows-latest
-            arch: x64
-            format: 7z
-          - os: windows-latest
-            arch: x64
-            format: nsis
-          - os: windows-latest
-            arch: arm64
-            format: 7z
-          - os: windows-latest
-            arch: arm64
-            format: nsis
+          - {os: windows-latest, arch: x64}
+          - {os: windows-latest, arch: arm64}
+          - {os: ubuntu-latest, arch: x64}
+          - {os: ubuntu-latest, arch: arm64}
+          - {os: ubuntu-latest, arch: loong64}
+          - {os: macos-latest, arch: arm64}
 
-          - os: ubuntu-latest
-            arch: x64
-            format: deb
-          - os: ubuntu-latest
-            arch: x64
-            format: rpm
-          - os: ubuntu-latest
-            arch: x64
-            format: pacman
-          - os: ubuntu-latest
-            arch: arm64
-            format: deb
-          - os: ubuntu-latest
-            arch: arm64
-            format: rpm
-          - os: ubuntu-latest
-            arch: arm64
-            format: pacman
-          - os: ubuntu-latest
-            arch: loong64
-            format: deb
-          - os: ubuntu-latest
-            arch: loong64
-            format: rpm
-          - os: ubuntu-latest
-            arch: loong64
-            format: pacman
-
-          - os: macos-latest
-            arch: arm64
-
-    name: Build ${{ matrix.os }}-${{ matrix.arch }}${{ matrix.format && '-' || '' }}${{ matrix.format || '' }}
-
+    name: Build ${{ matrix.os }}-${{ matrix.arch }}
     steps:
-      - name: Checkout
-        uses: actions/checkout@v6
+      - uses: actions/checkout@v6
         with:
-          repository: ${{ inputs.bundled_desktop_sha && 'GlonetX/glonetx-desktop' || github.repository }}
-          ref: ${{ inputs.bundled_desktop_sha || github.sha }}
           persist-credentials: false
-
-      - name: Download matching GlonetX core
-        if: inputs.bundled_desktop_sha
+      - name: Download the matching Android-pinned core
         uses: actions/download-artifact@v7
         with:
           name: glonetx-core-${{ matrix.os }}-${{ matrix.arch }}
+          github-token: ${{ github.token }}
+          repository: GlonetX/glonetx-android
+          run-id: ${{ inputs.core_run }}
           path: ${{ runner.temp }}/glonetx-core
-
-      - name: Setup Node
-        uses: actions/setup-node@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 25
-
-      - name: Setup pnpm
-        run: npm install -g pnpm@11.1.1
-
-      - name: Determine and Update Version
-        env:
-          BUILD_CHANNEL: ${{ inputs.channel }}
-          INPUT_VERSION: ${{ inputs.version }}
+          package-manager-cache: false
+      - name: Set build version and install pnpm
         shell: bash
+        env:
+          VERSION: ${{ inputs.version }}
         run: |
-          GIT_COMMIT_HASH=$(git rev-parse --short HEAD)
-          VERSION=$(jq -r '.version' package.json)
-
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Invalid package version: $VERSION"
-            exit 1
-          fi
-
-          case "$BUILD_CHANNEL" in
-            stable)
-              if [[ ! "$INPUT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-                echo "Invalid stable version: $INPUT_VERSION"
-                exit 1
-              fi
-              RELEASE_VERSION="$INPUT_VERSION"
-              ;;
-            rolling)
-              IFS=. read -r MAJOR MINOR PATCH <<< "$VERSION"
-              RELEASE_VERSION="${MAJOR}.${MINOR}.$((PATCH + 1))-rolling-${GIT_COMMIT_HASH}"
-              ;;
-            *)
-              echo "Invalid build channel: $BUILD_CHANNEL"
-              exit 1
-              ;;
-          esac
-
-          if [[ ! "$RELEASE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rolling-[0-9a-f]+)?$ ]]; then
-            echo "Invalid release version: $RELEASE_VERSION"
-            exit 1
-          fi
-
-          jq --arg version "$RELEASE_VERSION" '.version = $version' package.json > tmp.json && mv tmp.json package.json
-
-      - name: Install Build Tools
-        if: matrix.os == 'ubuntu-latest' && matrix.format == 'pacman'
-        run: |
-          sudo apt-get update && sudo apt-get install -y libarchive-tools
+          npm install -g pnpm@11.1.1
+          node -e "const fs = require('fs'), p = require('./package.json'); p.version = process.env.VERSION; fs.writeFileSync('package.json', JSON.stringify(p, null, 2))"
+      - name: Linux package tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libarchive-tools
 
       - name: Adaptation to the loongarch64 architecture
         env:
@@ -156,6 +77,8 @@ jobs:
 
       - name: Install Dependencies and Prepare
         env:
+          GLONETX_CORE_DIRECTORY: ${{ runner.temp }}/glonetx-core
+          GLONETX_CORE_REVISION: ${{ inputs.revision }}
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
         shell: bash
@@ -195,88 +118,53 @@ jobs:
             || (echo "Missing $SPARKLE_NATIVE_PACKAGE. pnpm must install cross-platform optional native dependencies." && exit 1)
           pnpm prepare --${{ matrix.arch }}
 
-      - name: Stage verified stable core for the package architecture
-        if: inputs.bundled_desktop_sha
-        shell: bash
-        env:
-          TARGET_ARCH: ${{ matrix.arch }}
-        run: |
-          node --input-type=module <<'JS'
-          import { readFileSync } from 'node:fs'
-          import { join } from 'node:path'
-          import { stageLocalCore } from './scripts/local-core.ts'
-          const from = join(process.env.RUNNER_TEMP, 'glonetx-core')
-          const info = JSON.parse(readFileSync(join(from, 'build.json'), 'utf8'))
-          if (info.platform !== process.platform || info.arch !== process.env.TARGET_ARCH) {
-            throw new Error('Core does not match the target platform')
-          }
-          stageLocalCore(join(from, 'mihomo'), info.sha256, join('extra', 'sidecar'))
-          console.log('Staged GlonetX Core', info)
-          JS
-
-      - name: Build
+      - name: Package all formats from one build
         env:
           npm_config_arch: ${{ matrix.arch }}
           npm_config_target_arch: ${{ matrix.arch }}
+          ARCH: ${{ matrix.arch }}
         shell: bash
         run: |
-          if [[ "${{ matrix.os }}" == "windows-latest" ]]; then
-            pnpm build:win ${{ matrix.format }} --${{ matrix.arch }}
-          elif [[ "${{ matrix.os }}" == "ubuntu-latest" ]]; then
-            if [[ "${{ matrix.arch }}" == "loong64" ]]; then
-              # Only the target build needs this mirror. Postinstall uses host Electron.
-              export ELECTRON_MIRROR="https://github.com/darkyzhou/electron-loong64/releases/download/"
-              export electron_use_remote_checksums=1
-              pnpm build:linux ${{ matrix.format }} --${{ matrix.arch }}
-            else
-              pnpm build:linux ${{ matrix.format }} --${{ matrix.arch }}
-            fi
-          else
-            pnpm build:mac --${{ matrix.arch }}
-          fi
-
-      - name: Add Portable Flag
-        if: matrix.os == 'windows-latest' && matrix.format == '7z'
+          case "$RUNNER_OS" in
+            Windows) pnpm build:win nsis 7z "--$ARCH" ;;
+            Linux)
+              if [[ "$ARCH" == loong64 ]]; then
+                export ELECTRON_MIRROR="https://github.com/darkyzhou/electron-loong64/releases/download/"
+                export electron_use_remote_checksums=1
+              fi
+              pnpm build:linux deb rpm pacman "--$ARCH"
+              ;;
+            macOS) pnpm build:mac "--$ARCH" ;;
+          esac
+      - name: Mark the portable Windows archive
+        if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          New-Item -Path "PORTABLE" -ItemType File
-          Get-ChildItem dist/*portable.7z | ForEach-Object {
-            7z a $_.FullName PORTABLE
-          }
-
-      - name: Create Changelog
-        if: ${{ !inputs.bundled_desktop_sha }}
-        run: |
-          git log -1 --pretty=format:"%s%n%b" > changelog.md
-
-      - name: Include the versioned changelog and package checksums
-        if: inputs.bundled_desktop_sha
+          New-Item -Path PORTABLE -ItemType File
+          $portable = Get-ChildItem 'dist/*portable.7z'
+          if ($portable.Count -ne 1) { throw 'Missing or duplicate portable archive' }
+          7z a $portable.FullName PORTABLE
+      - name: Collect packages and checksums
         shell: bash
         env:
-          PACKAGE_VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          awk -v v="$PACKAGE_VERSION" '/^## / {if (copy) exit; split($2,parts,"（"); copy = parts[1] == v} copy {print}' changelog.md > notes.md
-          test -s notes.md
-          mv notes.md changelog.md
-          cat changelog.md >> "$GITHUB_STEP_SUMMARY"
-          node scripts/checksum.ts .exe .7z .deb .rpm .pkg.tar.zst .pkg
-          ls dist/sparkle*.sha256
-
-      - name: Generate latest.yml
-        if: ${{ !inputs.bundled_desktop_sha }}
+          ARCH: ${{ matrix.arch }}
+        run: node scripts/checksum.ts --packages
+      - name: Generate the update manifest once
+        if: runner.os == 'Linux' && matrix.arch == 'x64'
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-        shell: bash
-        run: SKIP_CHANGELOG=1 pnpm updater
-
-      - name: Upload Artifacts
-        uses: actions/upload-artifact@v7
+          RELEASE_TAG: ${{ inputs.tag }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          args=()
+          if [[ "$PREVIOUS" != "$(python3 .github/scripts/changelog.py --version)" ]]; then args+=(--since "$PREVIOUS"); fi
+          python3 .github/scripts/changelog.py --notes "${args[@]}" > notes.md
+          RELEASE_NOTES_FILE=notes.md node scripts/updater.ts
+          mv latest.yml notes.md packages/
+          cat packages/notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
         with:
-          name: ${{ matrix.os }}-${{ matrix.arch }}${{ matrix.format && '-' || '' }}${{ matrix.format || '' }}
-          path: |
-            dist/sparkle*
-            !dist/sparkle.app.plist
-            !dist/sparkle*blockmap*
-            latest.yml
-            changelog.md
+          name: packages-${{ matrix.os }}-${{ matrix.arch }}
+          path: packages/*
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 5

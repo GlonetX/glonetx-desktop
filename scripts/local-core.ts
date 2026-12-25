@@ -25,3 +25,23 @@ export function stageLocalCore(source: string, sha256: string, folder: string): 
   }
   return target
 }
+
+/** Cross-builds must use the core from the approved Android run for this exact target. */
+export function stagePackageCore(
+  directory: string,
+  revision: string,
+  arch: string,
+  folder: string
+): string {
+  const info = JSON.parse(readFileSync(join(directory, 'build.json'), 'utf8'))
+  if (
+    !/^[0-9a-f]{40}$/.test(revision) ||
+    info.revision !== revision ||
+    info.platform !== process.platform ||
+    info.arch !== arch ||
+    !/^[0-9a-f]{64}$/.test(info.sha256)
+  ) {
+    throw new Error('Core revision, platform, architecture or digest does not match')
+  }
+  return stageLocalCore(join(directory, 'mihomo'), info.sha256, folder)
+}
