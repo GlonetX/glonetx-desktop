@@ -49,8 +49,8 @@ const Tailscale: React.FC = () => {
         <SettingItem title="内核状态与重试" divider>
           <Button
             size="sm"
-            color="primary"
-            isLoading={restarting}
+            variant="primary"
+            isPending={restarting}
             onPress={() => {
               void handleRestartCore()
             }}
@@ -59,12 +59,12 @@ const Tailscale: React.FC = () => {
           </Button>
         </SettingItem>
         <SettingItem title="查看 Tailscale 登录与运行日志" divider>
-          <Button size="sm" variant="flat" onPress={() => navigate('/logs')}>
+          <Button size="sm" variant="secondary" onPress={() => navigate('/logs')}>
             打开日志
           </Button>
         </SettingItem>
         <SettingItem title="通过覆写配置 Tailscale 出站">
-          <Button size="sm" variant="flat" onPress={() => navigate('/override')}>
+          <Button size="sm" variant="secondary" onPress={() => navigate('/override')}>
             打开覆写
           </Button>
         </SettingItem>
@@ -74,7 +74,7 @@ const Tailscale: React.FC = () => {
         <SettingItem title="Tailscale 出站配置模板" divider>
           <Button
             size="sm"
-            variant="flat"
+            variant="secondary"
             onPress={() => {
               void handleCopyTemplate()
             }}
