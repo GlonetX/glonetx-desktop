@@ -48,7 +48,7 @@ jobs:
           PUBLISH: ${{ inputs.publish }}
         run: |
           if [[ "$PUBLISH" == true ]]; then test "$GITHUB_REF" = refs/heads/master; fi
-          python3 .github/scripts/changelog.py --base HEAD^
+          python3 .github/scripts/changelog.py --tip
           version=$(python3 .github/scripts/changelog.py --version)
           previous=$(gh release view --json tagName --jq .tagName)
           tag=$version

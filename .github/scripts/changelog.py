@@ -35,27 +35,49 @@ def number(value):
 
 
 def bullets(body):
-    lines = re.findall(r'(?m)^[-*+] +(.+)$', re.sub(r'(?s)<!--.*?-->', '', body))
-    return {line.strip() for line in lines if line.strip()}
-
-
-def entry(rev, value):
-    sections = re.split(r'(?m)^##[ \t]+', blob(rev, LOG))[1:]
-    if not sections:
-        raise ValueError(f'add a ## {value} section to {LOG}')
-    heading, _, body = sections[0].partition('\n')
-    if not re.fullmatch(rf'(?:{re.escape(value)}|\[{re.escape(value)}\])(?:[ （(].*)?', heading):
-        raise ValueError(f'first heading in {LOG} must match {value}')
     placeholder = re.compile(
         r'(?i)v?\d+|[\W_]|version|bump|update|release|changelog|to(?:do)?|tbd|fixme|'
         r'待补充|待填写|版本号?|更新|升级|发布|调整|变更|提升|递增|至|到|修复|优化'
     )
-    if not any(placeholder.sub('', line) for line in bullets(body)):
+    lines = re.findall(r'(?m)^[-*+] +(.+)$', re.sub(r'(?s)<!--.*?-->', '', body))
+    return {line.strip() for line in lines if placeholder.sub('', line)}
+
+
+def sections(rev):
+    return re.split(r'(?m)^##[ \t]+', blob(rev, LOG))[1:]
+
+
+def heading_id(section):
+    # Match the version even when a release date or a heading annotation changes.
+    return re.split(r'[\s（(]', section, maxsplit=1)[0].strip('[]')
+
+
+def keep_history(before, after):
+    # A merge may add several versions at once. Allow corrections to old text,
+    # but keep the existing sections in order, including their descriptions.
+    remaining = iter(after)
+    for old in before:
+        key = heading_id(old)
+        kept = next((s for s in remaining if heading_id(s) == key), None)
+        if kept is None or (bullets(old) and not bullets(kept)):
+            raise ValueError(f'keep the {key} section and its change notes in {LOG}')
+
+
+def entry(rev, value):
+    entries = sections(rev)
+    if not entries:
+        raise ValueError(f'add a ## {value} section to {LOG}')
+    heading, _, body = entries[0].partition('\n')
+    if not re.fullmatch(rf'(?:{re.escape(value)}|\[{re.escape(value)}\])(?:[ （(].*)?', heading):
+        raise ValueError(f'first heading in {LOG} must match {value}')
+    if any(heading_id(s) == value for s in entries[1:]):
+        raise ValueError(f'duplicate {value} section in {LOG}')
+    if not bullets(body):
         raise ValueError(f'{LOG} requires a bullet explaining what changed')
-    return '## ' + sections[0].strip(), sections[1:]
+    return entries[0].strip(), entries[1:]
 
 
-def check(rev, parent):
+def check(rev, parent, merged=()):
     value = version(rev)
     current, history = entry(rev, value)
     if parent:
@@ -63,17 +85,18 @@ def check(rev, parent):
         if number(value) <= number(previous):
             raise ValueError(f'version must increase from {previous}, got {value}')
         if exists(f'{parent}:{LOG}'):
-            old, _ = entry(parent, previous)
-            if not history or history[0].splitlines()[0] != old.splitlines()[0][3:]:
-                raise ValueError(f'keep the previous {previous} section below {value}')
+            old, earlier = entry(parent, previous)
+            keep_history([old, *earlier], history)
             if not (bullets(current) - bullets(old)):
                 raise ValueError('describe the new changes instead of copying the previous entry')
+    for other in merged:
+        if exists(f'{other}:{POLICY}'):
+            keep_history(sections(other), [current, *history])
     print(f'{rev[:10] or "index"}  {value}  {LOG} OK')
 
 
 def check_range(base, head):
-    # A new branch has no "before" SHA. Follow its first-parent chain back to
-    # the common base and ignore only history predating this check.
+    # A new branch has no "before" SHA. Start at the common base.
     head = git('rev-parse', '--verify', '--end-of-options', head + '^{commit}')
     if not base or not base.strip('0'):
         remote = 'origin/' + os.environ.get('DEFAULT_BRANCH', 'HEAD')
@@ -81,15 +104,17 @@ def check_range(base, head):
         if base == head:
             base = head + '^'
     base = git('rev-parse', '--verify', '--end-of-options', base + '^{commit}')
-    commits = git('rev-list', '--first-parent', '--reverse', f'{base}..{head}').splitlines()
+    # Include side branches. The merge result must also retain their entries.
+    commits = git('rev-list', '--parents', '--topo-order', '--reverse', f'{base}..{head}')
     active = exists(f'{base}:{POLICY}')
-    for rev in commits or [head]:
+    for row in commits.splitlines() or [git('rev-list', '-1', '--parents', head)]:
+        rev, *parents = row.split()
         present = exists(f'{rev}:{POLICY}')
         active = active or present
         if active or rev == head:
             if not present:
                 raise ValueError(f'{rev[:10]} removes the commit check')
-            check(rev, rev + '^')
+            check(rev, parents[0] if parents else None, parents[1:])
 
 
 def main():
@@ -97,6 +122,7 @@ def main():
     action = parser.add_mutually_exclusive_group(required=True)
     action.add_argument('--staged', action='store_true')
     action.add_argument('--base')
+    action.add_argument('--tip', action='store_true', help='check a shallow release checkout')
     action.add_argument('--version', action='store_true')
     action.add_argument('--notes', action='store_true')
     parser.add_argument('--head', default='HEAD')
@@ -104,6 +130,8 @@ def main():
     args = parser.parse_args()
     if args.staged:
         check('', 'HEAD' if exists('HEAD') else None)
+    elif args.tip:
+        check(args.head, args.head + '^')
     elif args.base is not None:
         check_range(args.base, args.head)
     else:
@@ -118,7 +146,7 @@ def main():
                 if not match or number(match[1]) <= number(previous):
                     break
                 notes += '\n\n## ' + section.strip()
-        print(value if args.version else notes)
+        print(value if args.version else '## ' + notes)
 
 
 if __name__ == '__main__':

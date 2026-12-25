@@ -28,6 +28,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
+          python3 .github/scripts/test_changelog.py
           python3 .github/scripts/changelog.py --base "$BASE" --head "$HEAD_SHA"
           if [[ "$BASE" =~ ^0+$ ]]; then BASE=$(git merge-base "origin/$DEFAULT_BRANCH" "$HEAD_SHA"); fi
           if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]] || ! git diff --quiet "$BASE" "$HEAD_SHA" -- src/main/sys scripts/test-sysproxy-windows.ts .github/workflows/checks.yml; then
