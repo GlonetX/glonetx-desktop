@@ -9,6 +9,10 @@
 
 - 修复 Tailscale 页面按钮与当前 HeroUI 版本不兼容导致类型检查失败的问题
 
+### Core / Dependencies
+
+- 新增可选的本地内核构建与 SHA-256 校验，默认下载来源保持不变
+
 ## 26.12.0（同步自上游 sparkle 1.26.11）
 
 ### Features

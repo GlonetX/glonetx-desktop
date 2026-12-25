@@ -1,0 +1,76 @@
+import { strict as assert } from 'node:assert'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
+import WebSocket from 'ws'
+import { stageLocalCore } from './local-core.ts'
+import { createDemandStream } from '../src/main/core/demand-stream.ts'
+
+if (process.platform === 'win32') throw new Error('This check requires Unix sockets')
+const [source, digest] = process.argv.slice(2)
+const folder = mkdtempSync(join(tmpdir(), 'gx-'))
+const socketPath = join(folder, 'api.sock')
+
+async function check(path: string, field: string): Promise<void> {
+  let samples = 0
+  let payload: WebSocket.Data | undefined
+  const stream = createDemandStream(
+    async () => new WebSocket(`ws+unix:${socketPath}:${path}`),
+    (socket) => socket.terminate(),
+    (data) => {
+      payload = data
+      samples++
+    },
+    200
+  )
+  try {
+    await stream.start()
+    for (let round = 0; round < 2; round++) {
+      const before = samples
+      await stream.setDemand(true)
+      for (let i = 0; i < 80; i++) {
+        if (samples > before) break
+        await delay(100)
+      }
+      assert.ok(samples > before, `No samples for ${path}`)
+      assert.equal(typeof JSON.parse(String(payload))[field], 'number')
+      await stream.setDemand(false)
+      const stopped = samples
+      await delay(1100)
+      assert.equal(samples, stopped)
+    }
+    console.log(path, 'two subscribe/unsubscribe cycles passed')
+  } finally {
+    stream.stop()
+  }
+}
+
+try {
+  assert.throws(() => stageLocalCore(source, 'incorrect', folder), /SHA256/)
+  const binary = stageLocalCore(source, digest, folder)
+  writeFileSync(
+    join(folder, 'config.yaml'),
+    'mode: direct\ntun:\n  enable: false\ndns:\n  enable: false\n'
+  )
+  const core = spawn(binary, ['-d', folder, '-ext-ctl-unix', socketPath], {
+    stdio: 'inherit',
+    env: { HOME: folder, PATH: process.env.PATH }
+  })
+  const exited = once(core, 'exit')
+  try {
+    await Promise.race([
+      exited.then(() => {
+        throw new Error('Core exited before checks')
+      }),
+      Promise.all([check('/connections?interval=500', 'uploadTotal'), check('/memory', 'inuse')])
+    ])
+  } finally {
+    core.kill()
+    await exited
+  }
+} finally {
+  rmSync(folder, { recursive: true, force: true })
+}

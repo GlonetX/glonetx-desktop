@@ -5,6 +5,9 @@ on:
     paths:
       - '.github/workflows/stats-demand.yml'
       - 'scripts/test-stats-demand.ts'
+      - 'scripts/test-core-staging.ts'
+      - 'scripts/local-core.ts'
+      - 'scripts/prepare.ts'
       - 'scripts/test-connection-history.ts'
       - 'src/main/core/demand-stream.ts'
       - 'src/main/core/mihomoApi.ts'
@@ -26,4 +29,4 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
-      - run: node --test scripts/test-stats-demand.ts scripts/test-connection-history.ts
+      - run: node --test scripts/test-stats-demand.ts scripts/test-connection-history.ts scripts/test-core-staging.ts

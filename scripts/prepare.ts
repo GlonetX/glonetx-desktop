@@ -3,6 +3,7 @@ import AdmZip from 'adm-zip'
 import path from 'path'
 import zlib from 'zlib'
 import { extract } from 'tar'
+import { stageLocalCore } from './local-core.ts'
 import { systemCoreOnlyBuild } from './build-env.ts'
 
 const cwd = process.cwd()
@@ -491,6 +492,19 @@ const tasks: Task[] = [
     winOnly: true
   }
 ]
+
+// Local test builds may replace only the stable sidecar. Never silently fall
+// back to an upstream download when the caller supplied an invalid digest.
+const localCore = process.env.GLONETX_LOCAL_CORE
+const localDigest = process.env.GLONETX_LOCAL_CORE_SHA256
+if (localCore !== undefined || localDigest !== undefined) {
+  if (!localCore || !localDigest || systemCoreOnlyBuild || arch !== process.arch) {
+    throw new Error('Local core requires a path, SHA-256 and a native bundled build')
+  }
+  stageLocalCore(localCore, localDigest, path.join(cwd, 'extra', 'sidecar'))
+  tasks.splice(tasks.findIndex((task) => task.name === 'mihomo'), 1)
+  console.log('[INFO]: Using verified local mihomo binary')
+}
 
 if (systemCoreOnlyBuild) {
   tasks.splice(0, 2)
